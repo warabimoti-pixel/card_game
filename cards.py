@@ -19,5 +19,6 @@ def make_deck():
     for value in ("ドロー4", "全員ドロー", "カラー奪取", "ダブルターン"):
         deck += [card(None, value) for _ in range(4)]
     deck += [card(None, "爆弾") for _ in range(4)]
+    deck += [card(color, "チャージ") for color in random.sample(COLORS, 2)]
     random.shuffle(deck)
     return deck

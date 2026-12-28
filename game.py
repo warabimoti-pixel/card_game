@@ -4,10 +4,10 @@ from cards import COLORS, ATTACKS, card, make_deck
 
 LIMIT = 10  # 必殺技では手札をこの枚数より増やせない
 NAMES = ["YOU", "BAKER", "FLOYD", "TOMMY"]
-FULL = 8  # 必殺ゲージの満タン(カードを出す回数)
-SKILLS = {"color": ("色変え", "色を変え、次の人は2枚・他の相手は1枚引く"),
-          "attack": ("一斉攻撃", "相手全員が2枚引く"),
-          "trash": ("手札整理", "手札を最大3枚捨てる(1枚は残る)")}
+FULL = {"color": 8, "attack": 10, "trash": 9}  # ゲージ満タンまでの枚数
+SKILLS = {"color": ("色変え", "色を変えて、\n次の人は2枚、\n他の相手は1枚引く"),
+          "attack": ("一斉攻撃", "相手全員が\n2枚引く"),
+          "trash": ("手札整理", "手札を最大3枚\n捨てる\n（1枚は残る）")}
 
 
 class Game:
@@ -56,7 +56,7 @@ class Game:
         hand = self.hands[player]
         c = hand.pop(index)
         self.discard.append(c)
-        self.gauge[player] = min(FULL, self.gauge[player] + 1)
+        self.gauge[player] = min(FULL[self.skills[player]], self.gauge[player] + (4 if c["value"] == "チャージ" else 1))
         value = c["value"]
         self.color = c["color"] or color or self.color
         self.message = f"{NAMES[player]} が「{value}」を出しました。"
@@ -147,8 +147,11 @@ class Game:
         if not found:
             self.message += f" {NAMES[target]} に{self.color}はありません。"
             return
-        got = random.choice(found)
         others = [x for x in self.hands[player] if x["color"] != self.color]
+        if not others and len(self.hands[target]) == 1:  # 相手を0枚にしない
+            self.message += f" 渡すカードがないので奪えません。"
+            return
+        got = random.choice(found)
         self.hands[target].remove(got)
         self.hands[player].append(got)
         if others:
@@ -196,7 +199,7 @@ class Game:
         if self.combo:  # CPU は同じ数字を全部出す
             self.play(player, next(i for i, c in enumerate(hand) if self.can_play(c)))
             return
-        if self.gauge[player] == FULL and (self.skills[player] != "trash" or len(hand) > 1):
+        if self.gauge[player] == FULL[self.skills[player]] and (self.skills[player] != "trash" or len(hand) > 1):
             self.use_skill(max(COLORS, key=lambda x: sum(c["color"] == x for c in hand)))
         options = [i for i, c in enumerate(hand) if self.can_play(c)]
         if not options:

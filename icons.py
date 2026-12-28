@@ -37,7 +37,11 @@ def draw(screen, value, center, width):
         pygame.draw.rect(screen, color, rect, border_radius=int(4 * u))
         pygame.draw.rect(screen, INK, rect, max(1, int(2 * u)), border_radius=int(4 * u))
 
-    if value == "スキップ":
+    if value == "チャージ":  # 稲妻
+        bolt = [(6, -34), (-20, 6), (-3, 6), (-9, 34), (21, -9), (3, -9), (16, -34)]
+        poly(YELLOW, bolt)
+        pygame.draw.polygon(screen, INK, [p(*q) for q in bolt], max(1, int(4 * u)))
+    elif value == "スキップ":
         circle(INK, 0, 0, 30, 9)
         line(INK, (-19, 19), (19, -19), 9)
     elif value == "リバース":
@@ -74,7 +78,7 @@ def draw(screen, value, center, width):
 
 def barrier(screen, rect):
     """反射カード: カードからはみ出す丸いバリア"""
-    radius = int(rect.h * 0.45)
+    radius = int(rect.h * 0.55)
     layer = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
     mid = (radius, radius)
     pygame.draw.circle(layer, (90, 200, 255, 60), mid, radius)
