@@ -1,6 +1,8 @@
+import asyncio
 import math
 import random
 import sys
+from pathlib import Path
 import pygame
 import icons
 import sounds
@@ -8,6 +10,8 @@ from cards import COLORS, ATTACKS
 from game import Game, NAMES, SKILLS, FULL
 
 W, H = 1120, 760
+WEB = sys.platform == "emscripten"  # ブラウザで動いているか
+FONT = Path(__file__).parent / "fonts" / "game_font.otf"
 RGB = {"赤": (232, 75, 75), "青": (38, 137, 216), "緑": (39, 174, 96), "黄": (222, 180, 20), None: (52, 52, 67)}
 WHITE, DARK, YELLOW = (255, 255, 255), (15, 45, 35), (255, 240, 160)
 RULES = [
@@ -15,11 +19,12 @@ RULES = [
     "場と同じ色か、同じ数字・記号のカードを出せます。色のないカードはいつでも出せます。",
     "出せない時は、山札をクリックして1枚引きます。",
     "同じ数字は続けて出せます。「出し終える」でいつでもやめられます。",
-    "必殺ゲージ：8枚出すと満タン。必殺技で増える手札は10枚までです。",
+    "必殺ゲージ：色変えは8枚、手札整理は9枚、一斉攻撃は10枚で満タン。必殺技で増える手札は10枚までです。",
     "残り1枚になると自動で UNO 宣言します。",
 ]
 # (色, 表示, 返マーク, 説明)
 CARD_HELP = [
+    ("青", "チャージ", False, "必殺ゲージが一気に4たまります。"),
     ("赤", "7", False, "数字カード：同じ色か同じ数字の時に出せます。"),
     ("青", "スキップ", False, "次の人の番を飛ばします。"),
     ("緑", "リバース", False, "回る向きが逆になります。"),
@@ -44,7 +49,7 @@ class App:
         self.help = None
         self.seen, self.fx, self.skill = None, None, False
         pygame.display.set_caption("オリジナル UNO風カードゲーム")
-        self.screen = pygame.display.set_mode((W, H), pygame.SCALED | pygame.RESIZABLE)
+        self.screen = pygame.display.set_mode((W, H), 0 if WEB else pygame.SCALED | pygame.RESIZABLE)
         self.fonts = {}
         self.buttons = []
         self.scene, self.game = "menu", None
@@ -54,7 +59,8 @@ class App:
 
     def text(self, s, pos, size=20, color=WHITE):
         if size not in self.fonts:
-            self.fonts[size] = pygame.font.SysFont("yugothicui,meiryo,msgothic", size, bold=True)
+            self.fonts[size] = (pygame.font.Font(str(FONT), int(size * 0.8)) if FONT.exists()
+                                else pygame.font.SysFont("yugothicui,meiryo,msgothic", size, bold=True))
         image = self.fonts[size].render(s, True, color)
         if image.get_width() > W - 30:
             image = pygame.transform.smoothscale(image, (W - 30, image.get_height()))
@@ -107,7 +113,7 @@ class App:
         self.text("カードに触れると効果がわかります", (W / 2, 70), 30)
         mouse = pygame.mouse.get_pos()
         for i, (color, value, counter, info) in enumerate(CARD_HELP):
-            rect = pygame.Rect(190 + i % 5 * 160, 130 + i // 5 * 190, 100, 145)
+            rect = pygame.Rect(90 + i % 6 * 168, 130 + i // 6 * 190, 100, 145)
             if rect.collidepoint(mouse):
                 self.help = i
             shown = rect.move(0, -10) if self.help == i else rect
@@ -207,7 +213,7 @@ class App:
                 self.sound("boom")
         elif state[1] > old[1]:
             self.sound("draw")
-        if any(a == FULL and b == 0 for a, b in zip(old[5], state[5])):
+        if any(a > 0 and b == 0 for a, b in zip(old[5], state[5])):
             self.fx = ("必殺技！", now)
             self.sound("skill")
         if state[2] - old[2]:
@@ -320,15 +326,15 @@ class App:
                 self.buttons.append((rect, lambda i=i: self.select(i)))
         for rect in shields:
             icons.barrier(self.screen, rect)
-        self.button("メニュー", (W - 90, H - 30), lambda: self.go("menu"), width=150)
+        self.button("メニュー", (80, 34), lambda: self.go("menu"), width=130)
         if g.bomb is not None:
             pygame.draw.circle(self.screen, (25, 25, 25), (360, 322), 52)
             self.text("爆弾", (360, 303), 20)
             self.text(f"あと{g.bomb}", (360, 338), 26, YELLOW)
-        self.text(f"{SKILLS[g.skills[0]][0]} {g.gauge[0]}/{FULL}", (80, 455), 18)
+        self.text(f"{SKILLS[g.skills[0]][0]} {g.gauge[0]}/{FULL[g.skills[0]]}", (80, 455), 18)
         pygame.draw.rect(self.screen, DARK, (20, 472, 120, 16))
-        pygame.draw.rect(self.screen, YELLOW, (20, 472, 120 // FULL * g.gauge[0], 16))
-        if mine and not g.combo and g.gauge[0] == FULL and (g.skills[0] != "trash" or len(g.hands[0]) > 1):
+        pygame.draw.rect(self.screen, YELLOW, (20, 472, 120 * g.gauge[0] // FULL[g.skills[0]], 16))
+        if mine and not g.combo and g.gauge[0] == FULL[g.skills[0]] and (g.skills[0] != "trash" or len(g.hands[0]) > 1):
             self.button("必殺技！", (80, 525), self.press_skill, (232, 75, 75), 120)
         self.draw_turn_fx(mine)
         if self.anim:
@@ -379,7 +385,8 @@ class App:
             self.button("ゲームを遊ぶ", (W / 2, 360), lambda: self.go("select"))
             self.button("ルール説明", (W / 2, 440), lambda: self.go("rules"))
             self.button("音量設定", (W / 2, 520), lambda: self.go("volume"))
-            self.button("ゲームを閉じる", (W / 2, 600), self.quit, (23, 70, 56))
+            if not WEB:
+                self.button("ゲームを閉じる", (W / 2, 600), self.quit, (23, 70, 56))
         elif self.scene == "volume":
             self.text("音量設定", (W / 2, 180), 40)
             self.text(f"{self.volume * 10}%" if self.sounds else "この環境では音を使えません", (W / 2, 280), 32, YELLOW)
@@ -403,8 +410,9 @@ class App:
                 self.text(name, (rect.centerx, rect.y + 40), 30, YELLOW)
                 pygame.draw.ellipse(self.screen, (235, 245, 240), (rect.x + 35, rect.y + 70, 170, 170))
                 icons.skill(self.screen, key, (rect.centerx, rect.y + 155))
-                for n in range(0, len(info), 12):  # 12文字ごとに折り返す
-                    self.text(info[n:n + 12], (rect.centerx, rect.y + 270 + n // 12 * 28), 18)
+                self.text(f"必要：{FULL[key]}枚", (rect.centerx, rect.y + 325), 18, YELLOW)
+                for n, line in enumerate(info.split("\n")):
+                    self.text(line, (rect.centerx, rect.y + 257 + n * 23), 18)
             self.button("戻る", (W / 2, 640), lambda: self.go("menu"))
         elif self.scene == "rules":
             for i, line in enumerate(RULES):
@@ -435,7 +443,7 @@ class App:
             self.animate(g.cpu_turn, seat)
             self.next_cpu = 0
 
-    def run(self):
+    async def run(self):
         clock = pygame.time.Clock()
         while True:
             for event in pygame.event.get():
@@ -451,7 +459,8 @@ class App:
             self.draw()
             pygame.display.flip()
             clock.tick(60)
+            await asyncio.sleep(0)  # ブラウザに処理を返す
 
 
 if __name__ == "__main__":
-    App().run()
+    asyncio.run(App().run())
